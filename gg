@@ -1,0 +1,298 @@
+-- Services
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+
+-- Variables
+local isEnabled = false
+local sweepConnection = nil
+local loopConnection = nil
+local lastAlertTime = 0
+
+-- UI Elements Base
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "PrimeLightningUI"
+ScreenGui.Parent = game.CoreGui
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Notification Container (Hiển thị thông báo bên ngoài Menu)
+local NotifContainer = Instance.new("Frame")
+NotifContainer.Name = "NotifContainer"
+NotifContainer.Parent = ScreenGui
+NotifContainer.BackgroundTransparency = 1
+NotifContainer.Position = UDim2.new(1, -320, 1, -250)
+NotifContainer.Size = UDim2.new(0, 300, 0, 200)
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Parent = NotifContainer
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0, 8)
+UIListLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+
+-- Hàm tạo Notification ngoài màn hình
+local function SendNotification(title, msg, duration)
+    duration = duration or 3
+    
+    local Card = Instance.new("Frame")
+    Card.Size = UDim2.new(1, 0, 0, 0) -- Bắt đầu bằng 0 để làm hiệu ứng bung ra
+    Card.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+    Card.BorderSizePixel = 0
+    Card.ClipsDescendants = true
+    Card.Parent = NotifContainer
+
+    local UICorner = Instance.new("UICorner")
+    UICorner.CornerRadius = UDim.new(0, 8)
+    UICorner.Parent = Card
+
+    local UIStroke = Instance.new("UIStroke")
+    UIStroke.Color = Color3.fromRGB(255, 60, 60)
+    UIStroke.Thickness = 1.5
+    UIStroke.Parent = Card
+
+    local TitleLbl = Instance.new("TextLabel")
+    TitleLbl.Size = UDim2.new(1, -16, 0, 22)
+    TitleLbl.Position = UDim2.new(0, 10, 0, 6)
+    TitleLbl.BackgroundTransparency = 1
+    TitleLbl.Text = title
+    TitleLbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+    TitleLbl.TextSize = 14
+    TitleLbl.Font = Enum.Font.SourceSansBold
+    TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    TitleLbl.Parent = Card
+
+    local MsgLbl = Instance.new("TextLabel")
+    MsgLbl.Size = UDim2.new(1, -16, 0, 32)
+    MsgLbl.Position = UDim2.new(0, 10, 0, 26)
+    MsgLbl.BackgroundTransparency = 1
+    MsgLbl.Text = msg
+    MsgLbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    MsgLbl.TextSize = 12
+    MsgLbl.Font = Enum.Font.SourceSans
+    MsgLbl.TextWrapped = true
+    MsgLbl.TextXAlignment = Enum.TextXAlignment.Left
+    MsgLbl.Parent = Card
+
+    -- Animation Mở Thông Báo
+    TweenService:Create(Card, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+        Size = UDim2.new(1, 0, 0, 65)
+    }):Play()
+
+    -- Biến mất sau duration
+    task.delay(duration, function()
+        local tweenOut = TweenService:Create(Card, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+            Size = UDim2.new(1, 0, 0, 0)
+        })
+        tweenOut:Play()
+        tweenOut.Completed:Connect(function()
+            Card:Destroy()
+        end)
+    end)
+end
+
+-- Toggle Button (Nút Mở Main Hub)
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Parent = ScreenGui
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+ToggleBtn.Position = UDim2.new(0, 20, 0.5, -20)
+ToggleBtn.Size = UDim2.new(0, 90, 0, 40)
+ToggleBtn.Text = "CHỐNG SÉT"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.TextSize = 14
+ToggleBtn.Font = Enum.Font.SourceSansBold
+ToggleBtn.Active = true
+ToggleBtn.Draggable = true
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 8)
+ToggleCorner.Parent = ToggleBtn
+
+local ToggleStroke = Instance.new("UIStroke")
+ToggleStroke.Color = Color3.fromRGB(0, 170, 255)
+ToggleStroke.Thickness = 1.5
+ToggleStroke.Parent = ToggleBtn
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+MainFrame.Position = UDim2.new(0.5, -150, 0.5, -100)
+MainFrame.Size = UDim2.new(0, 300, 0, 200)
+MainFrame.Visible = false
+MainFrame.Active = true
+MainFrame.Draggable = true
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(0, 170, 255)
+MainStroke.Thickness = 1.5
+MainStroke.Parent = MainFrame
+
+-- Title Header
+local Title = Instance.new("TextLabel")
+Title.Parent = MainFrame
+Title.BackgroundTransparency = 1
+Title.Position = UDim2.new(0, 0, 0, 8)
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.Text = "⚡ CẢNH BÁO SÉT SỚM"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextSize = 16
+Title.Font = Enum.Font.SourceSansBold
+
+-- Status Label
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Parent = MainFrame
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Position = UDim2.new(0.05, 0, 0.28, 0)
+StatusLabel.Size = UDim2.new(0.9, 0, 0.2, 0)
+StatusLabel.Text = "⏱️ Trạng thái: Chưa kích hoạt"
+StatusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+StatusLabel.TextSize = 13
+StatusLabel.Font = Enum.Font.SourceSans
+
+-- Main Action Button (Kích hoạt)
+local ActionBtn = Instance.new("TextButton")
+ActionBtn.Parent = MainFrame
+ActionBtn.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
+ActionBtn.Position = UDim2.new(0.1, 0, 0.55, 0)
+ActionBtn.Size = UDim2.new(0.8, 0, 0.3, 0)
+ActionBtn.Text = "BẬT CANH CHỪNG"
+ActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ActionBtn.TextSize = 15
+ActionBtn.Font = Enum.Font.SourceSansBold
+
+local BtnCorner = Instance.new("UICorner")
+BtnCorner.CornerRadius = UDim.new(0, 6)
+BtnCorner.Parent = ActionBtn
+
+-- Core Logic Detection
+local function isNearPlayer(object, maxDistance)
+    maxDistance = maxDistance or 85
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then 
+        return true 
+    end
+
+    local playerPos = LocalPlayer.Character.HumanoidRootPart.Position
+    local objPos = nil
+
+    if object:IsA("BasePart") then
+        objPos = object.Position
+    elseif object:IsA("Model") then
+        objPos = object.PrimaryPart and object.PrimaryPart.Position or object:GetPivot().Position
+    elseif object:IsA("Attachment") then
+        objPos = object.WorldPosition
+    end
+
+    if objPos then
+        return (playerPos - objPos).Magnitude <= maxDistance
+    end
+    return true
+end
+
+local function isEarlyLightningSignal(object)
+    local name = string.lower(object.Name)
+    local keywords = {
+        "lightning", "strike", "warning", "thunder", "spark", "cloud", 
+        "indicator", "redcircle", "danger", "target", "charge", "aura", 
+        "flash", "electric", "pre_strike", "spawn"
+    }
+    
+    for _, word in ipairs(keywords) do
+        if string.find(name, word) then
+            return true
+        end
+    end
+
+    if object:IsA("ParticleEmitter") or object:IsA("Beam") or object:IsA("Highlight") or object:IsA("Sound") then
+        local parentName = string.lower(object.Parent and object.Parent.Name or "")
+        for _, word in ipairs(keywords) do
+            if string.find(parentName, word) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function triggerEarlyLightningAlert(msg)
+    local currentTime = tick()
+    if currentTime - lastAlertTime < 3.5 then return end
+    lastAlertTime = currentTime
+
+    -- Cập nhật label UI
+    StatusLabel.Text = "⚠️ BÁO ĐỘNG: SÉT SẮP ĐÁNH TRONG 1-2S!"
+    StatusLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
+    
+    -- Phát thông báo NỔI BÊN NGOÀI MENU (Rayfield style)
+    SendNotification("⚡ BÁO ĐỘNG ĐỎ", msg or "Thu hoạch trong 1-2 giây tới! Tín hiệu sét đã xuất hiện!", 3.5)
+
+    task.delay(3.5, function()
+        if isEnabled then
+            StatusLabel.Text = "⏱️ Trạng thái: Đang canh chừng..."
+            StatusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+        end
+    end)
+end
+
+local function startMonitoring()
+    if sweepConnection then sweepConnection:Disconnect() end
+    if loopConnection then task.cancel(loopConnection) end
+
+    sweepConnection = Workspace.DescendantAdded:Connect(function(child)
+        if not isEnabled then return end
+        if isEarlyLightningSignal(child) and isNearPlayer(child) then
+            triggerEarlyLightningAlert("Sét sắp đánh xuống khu vực gần bạn! Thu hoạch ngay!")
+        end
+    end)
+
+    loopConnection = task.spawn(function()
+        while isEnabled do
+            task.wait(0.05)
+            for _, obj in ipairs(Workspace:GetChildren()) do
+                if isEarlyLightningSignal(obj) and isNearPlayer(obj) then
+                    triggerEarlyLightningAlert("Sét sắp đánh xuống khu vực gần bạn! Thu hoạch ngay!")
+                    break
+                end
+            end
+        end
+    end)
+end
+
+local function stopMonitoring()
+    if sweepConnection then
+        sweepConnection:Disconnect()
+        sweepConnection = nil
+    end
+    if loopConnection then
+        task.cancel(loopConnection)
+        loopConnection = nil
+    end
+end
+
+-- Events Binding
+ToggleBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+
+ActionBtn.MouseButton1Click:Connect(function()
+    isEnabled = not isEnabled
+    if isEnabled then
+        ActionBtn.Text = "TẮT CANH CHỪNG"
+        ActionBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 60)
+        StatusLabel.Text = "⏱️ Trạng thái: Đang canh chừng..."
+        StatusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+        startMonitoring()
+        SendNotification("Hệ Thống", "Đã bật chế độ canh chừng sét sớm!", 2)
+    else
+        ActionBtn.Text = "BẬT CANH CHỪNG"
+        ActionBtn.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
+        StatusLabel.Text = "⏱️ Trạng thái: Chưa kích hoạt"
+        StatusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+        stopMonitoring()
+        SendNotification("Hệ Thống", "Đã tắt canh chừng sét.", 2)
+    end
+end)
